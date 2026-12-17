@@ -229,6 +229,7 @@ def test_rebuying_sold_row_clears_previous_sale(store, db):
     row = df.set_index("code").loc["7203.T"]
     assert row["status"] == StockStatus.HOLDING
     assert row["sale_price"] == "" and row["realized_pnl"] == ""
+    assert row["profit_loss"] == "" and row["profit_loss_percent"] == ""
 
 
 def test_refresh_prices_keeps_realized_pnl_of_sold_rows(store, db):
@@ -380,3 +381,15 @@ def test_monthly_total_matches_sum_of_sales(store, db):
     assert month["realized_pnl"] == sum(s.realized_pnl for s in _sales(db))
     # 一部売却は売った株数分の原価だけを使う: (250-200)*10-30 + (990-1000)*40-55
     assert month["realized_pnl"] == Decimal("15.00")
+
+
+def test_realized_pnl_is_reproducible_from_stored_values(db):
+    with db() as session:
+        sale = pnl.record_sale(
+            session, "7203.T", 3, 1000.006, 999.994, "profit", datetime(2026, 12, 1), 0.004
+        )
+        # 保存値 1000.01 / 999.99 / 0.00 から (1000.01 - 999.99) × 3 - 0 = 0.06
+        assert (sale.sale_price, sale.cost_basis, sale.fees) == (
+            Decimal("1000.01"), Decimal("999.99"), Decimal("0.00")
+        )
+        assert sale.realized_pnl == Decimal("0.06")

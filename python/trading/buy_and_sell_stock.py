@@ -220,6 +220,9 @@ def buy(df: pd.DataFrame, code: str, qty: int, price: float | None) -> pd.DataFr
             df.at[i, "status"] = StockStatus.HOLDING
         # 前回売り切ったときの売却単価・実現損益を新しい購入の行に残さない
         _clear_sale_columns(df, i)
+        for col in ("profit_loss", "profit_loss_percent"):
+            if col in df.columns:
+                _set_cell(df, i, col, "")
     else:
         i = idx[0]
         old_q = int(df.at[i, "quantity"])

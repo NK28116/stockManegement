@@ -1794,6 +1794,11 @@
                         this.showToast('売却単価を入力してください', 'error')
                         return
                     }
+                    // 数字でない株数は送信時に null (= 全株売却) になってしまうため、ここで止める
+                    if (f.quantity !== '' && !(Number.isInteger(Number(f.quantity)) && Number(f.quantity) > 0)) {
+                        this.showToast('株数は 1 以上の整数で入力してください', 'error')
+                        return
+                    }
                     this.selling = true
                     try {
                         const response = await fetch(`/api/actions/sell/${code}`, {

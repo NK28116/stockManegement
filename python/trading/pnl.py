@@ -108,12 +108,16 @@ def record_sale(
     ):
         raise ValueError(f"約定番号 {execution_id} の売却は記録済みです")
 
+    # 保存する値 (銭単位) から実現損益を計算し、記録だけで再計算できるようにする
+    sale_price = to_decimal(sale_price).quantize(_CENT)
+    cost_basis = to_decimal(cost_basis).quantize(_CENT)
+    fees = to_decimal(fees).quantize(_CENT)
     sale = TradeSale(
         code=code,
         quantity=quantity,
-        sale_price=to_decimal(sale_price).quantize(_CENT),
-        cost_basis=to_decimal(cost_basis).quantize(_CENT),
-        fees=to_decimal(fees).quantize(_CENT),
+        sale_price=sale_price,
+        cost_basis=cost_basis,
+        fees=fees,
         realized_pnl=realized_pnl(sale_price, cost_basis, quantity, fees),
         sell_type=sell_type,
         executed_at=to_utc_naive(executed_at),
