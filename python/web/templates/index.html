@@ -390,6 +390,11 @@
                                             <input v-model.number="sellForm.fees" type="text"
                                                 class="form-control bg-blue-100 border-gray-300 text-right">
                                         </label>
+                                        <label class="flex flex-col">
+                                            <span class="text-gray-400">約定番号 (任意・二重記録の防止)</span>
+                                            <input v-model="sellForm.execution_id" type="text"
+                                                class="form-control bg-blue-100 border-gray-300">
+                                        </label>
                                     </div>
                                     <div class="mt-2">
                                         <button @click="submitSell(item)" :disabled="selling"
@@ -1778,6 +1783,7 @@
                         quantity: Number(item.quantity) || '',
                         executed_at: local,
                         fees: 0,
+                        execution_id: '',
                     }
                 },
 
@@ -1799,6 +1805,7 @@
                                 quantity: f.quantity === '' ? null : Number(f.quantity),
                                 executed_at: f.executed_at || null,
                                 fees: Number(f.fees) || 0,
+                                execution_id: f.execution_id || null,
                             })
                         });
                         if (!response.ok) {

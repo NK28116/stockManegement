@@ -313,6 +313,7 @@ def sell_stock(
     quantity: int | None = None,
     executed_at: datetime | None = None,
     fees: float = 0,
+    execution_id: str | None = None,
     session_factory=None,
 ) -> dict:
     """売却を記録し、一覧の行を更新する (画面の Sell から呼ばれる)。
@@ -324,6 +325,7 @@ def sell_stock(
         quantity: 売却株数。省略すると保有株数をすべて売却する。
         executed_at: 約定日時。タイムゾーンなしは日本時間とみなす。省略すると現在時刻。
         fees: 手数料などの直接費 (円)。
+        execution_id: 証券会社の約定番号 (任意)。同じ番号は二重に記録しない。
         session_factory: DB セッションのコンテキストマネージャ (テスト用)。
     """
     from python.trading import pnl
@@ -373,6 +375,7 @@ def sell_stock(
                 sell_type=sell_type,
                 executed_at=executed_at,
                 fees=fees,
+                execution_id=execution_id,
             )
             realized = float(sale.realized_pnl)
             remaining = held - quantity

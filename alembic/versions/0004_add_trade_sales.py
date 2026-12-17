@@ -31,8 +31,10 @@ def upgrade() -> None:
         sa.Column("realized_pnl", sa.Numeric(15, 2), nullable=False),
         sa.Column("sell_type", sa.String(), nullable=False),
         sa.Column("executed_at", sa.DateTime(), nullable=False),
+        sa.Column("execution_id", sa.String(), nullable=True),
         sa.Column("created_at", sa.DateTime(), nullable=False),
         sa.PrimaryKeyConstraint("id"),
+        sa.UniqueConstraint("execution_id", name="uq_trade_sales_execution_id"),
     )
     op.create_index(op.f("ix_trade_sales_code"), "trade_sales", ["code"], unique=False)
     op.create_index(

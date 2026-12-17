@@ -88,8 +88,12 @@ def record_sale(
     sell_type: str,
     executed_at: datetime,
     fees=0,
+    execution_id: Optional[str] = None,
 ) -> TradeSale:
-    """売却を 1 行追加する (flush まで。commit は呼び出し元が行う)。"""
+    """売却を 1 行追加する (flush まで。commit は呼び出し元が行う)。
+
+    execution_id (約定番号) が入力され、同じ番号の売却が既にあれば ValueError (二重計上の防止)。
+    """
     if quantity <= 0:
         raise ValueError("売却株数は 1 以上で指定してください")
     if to_decimal(sale_price) <= 0:
@@ -98,6 +102,11 @@ def record_sale(
         raise ValueError("手数料は 0 以上で指定してください")
     if sell_type not in SELL_TYPES:
         raise ValueError("sell_type は 'profit' か 'loss' で指定してください")
+    execution_id = (execution_id or "").strip() or None
+    if execution_id and session.scalar(
+        select(TradeSale.id).where(TradeSale.execution_id == execution_id)
+    ):
+        raise ValueError(f"約定番号 {execution_id} の売却は記録済みです")
 
     sale = TradeSale(
         code=code,
@@ -108,6 +117,7 @@ def record_sale(
         realized_pnl=realized_pnl(sale_price, cost_basis, quantity, fees),
         sell_type=sell_type,
         executed_at=to_utc_naive(executed_at),
+        execution_id=execution_id,
     )
     session.add(sale)
     session.flush()

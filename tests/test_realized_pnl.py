@@ -349,3 +349,34 @@ def test_chart_list_shows_sale_of_sold_rows(monkeypatch):
 
     held = listed["9434"]
     assert held["sale_price"] is None and held["realized_pnl"] is None
+
+
+def test_same_execution_id_is_not_counted_twice(store, db):
+    first = bss.sell_stock(
+        "9434", "profit", sale_price=250, quantity=10, execution_id="E-1", session_factory=db
+    )
+    assert "error" not in first
+    second = bss.sell_stock(
+        "9434", "profit", sale_price=250, quantity=10, execution_id="E-1", session_factory=db
+    )
+    assert "記録済み" in second["error"]
+    assert len(_sales(db)) == 1
+    assert store["df"].set_index("code").loc["9434.T", "quantity"] == 40
+
+
+def test_sales_without_execution_id_are_all_recorded(store, db):
+    bss.sell_stock("9434", "profit", sale_price=250, quantity=10, session_factory=db)
+    bss.sell_stock("9434", "profit", sale_price=250, quantity=10, execution_id=" ", session_factory=db)
+    assert len(_sales(db)) == 2
+
+
+def test_monthly_total_matches_sum_of_sales(store, db):
+    bss.sell_stock("9434", "profit", sale_price=250, quantity=10, fees=30,
+                   executed_at=datetime(2026, 12, 5), session_factory=db)
+    bss.sell_stock("7203", "loss", sale_price=990, quantity=40, fees=55,
+                   executed_at=datetime(2026, 12, 6), session_factory=db)
+    with db() as session:
+        month = pnl.monthly_realized(session, "2026-12")
+    assert month["realized_pnl"] == sum(s.realized_pnl for s in _sales(db))
+    # 一部売却は売った株数分の原価だけを使う: (250-200)*10-30 + (990-1000)*40-55
+    assert month["realized_pnl"] == Decimal("15.00")

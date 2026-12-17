@@ -47,6 +47,8 @@ class SellRequest(BaseModel):
     executed_at: Optional[datetime] = None
     # 手数料などの直接費 (円)
     fees: float = 0
+    # 証券会社の約定番号 (任意)。同じ番号の売却は二重に記録しない
+    execution_id: Optional[str] = None
 
 
 class BuyRequest(BaseModel):
@@ -158,6 +160,7 @@ async def sell_stock(code: str, sell_request: SellRequest):
             quantity=sell_request.quantity,
             executed_at=sell_request.executed_at,
             fees=sell_request.fees,
+            execution_id=sell_request.execution_id,
         )
         if "error" in result:
             raise HTTPException(status_code=400, detail=result["error"])

@@ -166,4 +166,6 @@ class TradeSale(Base):
     realized_pnl = Column(Numeric(15, 2), nullable=False)
     sell_type = Column(String, nullable=False)  # 'profit' / 'loss'
     executed_at = Column(DateTime, nullable=False, index=True)
+    # 証券会社の約定番号 (任意)。同じ約定を二重に計上しないよう、入力されたものは一意にする
+    execution_id = Column(String, unique=True)
     created_at = Column(DateTime, default=datetime.utcnow, nullable=False)
