@@ -330,3 +330,33 @@ def test_approval_id_cannot_be_reused(store, db):
         risk_guard.release_halt(session, nov.id, "APR-1", "owner", now=datetime(2027, 1, 5))
         with pytest.raises(ValueError, match="使用済み"):
             risk_guard.release_halt(session, dec.id, "APR-1", "owner", now=datetime(2027, 1, 5))
+
+
+@pytest.mark.parametrize(
+    "path,method,body",
+    [
+        ("/api/actions/stock/7203", "put", {"quantity": 200}),  # 株数を増やす
+        ("/api/actions/stocks", "put", {"updates": [{"code": "7203", "quantity": 200}]}),
+        ("/api/actions/commit", "post", {"updates": [{"code": "7203", "quantity": 200}]}),
+    ],
+)
+def test_api_halt_blocks_edits_that_add_holding(client, store, path, method, body):
+    _halt_via_api(client)  # 7203 を 10 株売って停止 (残り 90 株)
+    res = getattr(client, method)(path, json=body)
+    assert res.status_code == 409, res.text
+    assert store["df"].set_index("code").loc["7203.T", "quantity"] == 90
+
+
+def test_api_halt_blocks_watching_row_changed_to_holding(client, store):
+    store["df"].loc[len(store["df"])] = ["9984.T", "SBG", 10, 100.0, "2026-11-01", "", StockStatus.WATCHING]
+    _halt_via_api(client)
+    res = client.put("/api/actions/stock/9984", json={"status": StockStatus.HOLDING})
+    assert res.status_code == 409, res.text
+
+
+def test_api_halt_allows_edits_that_do_not_add_holding(client, store):
+    _halt_via_api(client)
+    res = client.put("/api/actions/stock/7203", json={"quantity": 50, "purpose": "long"})
+    assert res.status_code == 200, res.text
+    res = client.put("/api/actions/stock/7203", json={"purchase_price": 1010})
+    assert res.status_code == 200, res.text

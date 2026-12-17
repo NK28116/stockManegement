@@ -49,6 +49,25 @@ def _ensure_new_buy_allowed() -> None:
         raise HTTPException(status_code=409, detail=str(e))
 
 
+def _held_quantity(df, code) -> int:
+    idx = buy_and_sell_stock.find_rows(df, code)
+    if len(idx) == 0 or buy_and_sell_stock._is_not_held_row(df, idx[0]):
+        return 0
+    return int(df.at[idx[0], "quantity"])
+
+
+def _adds_holding(df, code: str, changes: dict) -> bool:
+    """編集で保有株数が増える (監視中などを保有中に変える、株数を増やす) か。
+
+    値が不正な変更は False を返し、ふだんの検証 (update_stock) にエラーを任せる。
+    """
+    try:
+        after = buy_and_sell_stock.update_stock(df.copy(), code, changes)
+    except (KeyError, ValueError):
+        return False
+    return _held_quantity(after, code) > _held_quantity(df, code)
+
+
 class SellRequest(BaseModel):
     sell_type: str  # 'profit' or 'loss'
     # 1 株あたりの約定単価。実現損益の計算に使うため必須 (Issue #51)
@@ -244,6 +263,8 @@ async def update_stock(code: str, request: UpdateStockRequest):
         df = buy_and_sell_stock.load_codes(buy_and_sell_stock.config.codes_path)
         try:
             _validate_purpose(changes)
+            if _adds_holding(df, code, changes):
+                _ensure_new_buy_allowed()
             updated_df = buy_and_sell_stock.update_stock(df, code, changes)
         except KeyError:
             raise HTTPException(status_code=404, detail=f"Stock code {code} not found.")
@@ -291,6 +312,8 @@ async def update_stocks(request: BulkUpdateRequest):
                 if not changes:
                     raise ValueError("変更する項目がありません")
                 _validate_purpose(changes)
+                if _adds_holding(df, update.code, changes):
+                    _ensure_new_buy_allowed()
                 df = buy_and_sell_stock.update_stock(df, update.code, changes)
             except KeyError:
                 errors.append({"code": update.code, "detail": "銘柄が見つかりません"})
@@ -397,6 +420,8 @@ async def commit_changes(request: CommitRequest, background_tasks: BackgroundTas
                 if not changes:
                     raise ValueError("変更する項目がありません")
                 _validate_purpose(changes)
+                if _adds_holding(df, update.code, changes):
+                    _ensure_new_buy_allowed()
                 df = buy_and_sell_stock.update_stock(df, update.code, changes)
             except KeyError:
                 errors.append({"code": update.code, "detail": "銘柄が見つかりません"})
