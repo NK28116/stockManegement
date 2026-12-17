@@ -259,10 +259,11 @@ def test_sell_accepts_code_without_suffix(store):
     from sqlalchemy.orm import Session
     from sqlalchemy.pool import StaticPool
 
-    from python.db.models import TradeSale
+    from python.db.models import TradeSale, TradingHalt
 
     engine = create_engine("sqlite://", poolclass=StaticPool)
     TradeSale.__table__.create(engine)
+    TradingHalt.__table__.create(engine)
 
     @contextmanager
     def session_factory():

@@ -169,3 +169,25 @@ class TradeSale(Base):
     # 証券会社の約定番号 (任意)。同じ約定を二重に計上しないよう、入力されたものは一意にする
     execution_id = Column(String, unique=True)
     created_at = Column(DateTime, default=datetime.utcnow, nullable=False)
+
+
+class TradingHalt(Base):
+    """
+    月中損失による新規取引の停止 (第5版 独立リスク管理)
+
+    日本時間の当月の累積実現損益が一度でも 0 円未満になったら 1 行作る。
+    released_at が空のあいだは新規の購入を止める。同月中の再開はできず、
+    月が替わっても自動では解除しない (release_halt で本人の承認 ID を記録して解除する)。
+    """
+
+    __tablename__ = "trading_halts"
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    month = Column(String, nullable=False, unique=True)  # 日本時間の月 'YYYY-MM'
+    reason = Column(Text, nullable=False)
+    triggered_at = Column(DateTime, nullable=False)  # UTC
+    cumulative_pnl = Column(Numeric(15, 2), nullable=False)  # 停止した時点の累積
+    trigger_sale_id = Column(Integer)  # 0 円未満になった売却 (trade_sales.id)
+    released_at = Column(DateTime)  # UTC
+    release_approval_id = Column(String)
+    released_by = Column(String)

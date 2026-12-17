@@ -21,7 +21,7 @@ from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
 
-from python.db.models import Base, TradeSale
+from python.db.models import Base, TradeSale, TradingHalt
 from python.trading import buy_and_sell_stock as bss
 from python.trading import pnl
 from python.trading.stock_status import StockStatus
@@ -42,7 +42,7 @@ def db():
     engine = create_engine(
         "sqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool
     )
-    Base.metadata.create_all(engine, tables=[TradeSale.__table__])
+    Base.metadata.create_all(engine, tables=[TradeSale.__table__, TradingHalt.__table__])
     Session = sessionmaker(bind=engine)
 
     @contextmanager
