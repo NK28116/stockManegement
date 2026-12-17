@@ -18,6 +18,7 @@ import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
+from sqlalchemy.pool import StaticPool
 
 # プロジェクトのルートディレクトリをsys.pathに追加
 # tests/test_signals_api.py から見て .. がルート
@@ -34,9 +35,13 @@ from python.db.database import get_db_session
 from python.db.models import Base, SignalHistory
 from python.web.app import app
 
-# テスト用データベース接続（テスト環境用のDBを使用することを推奨）
-TEST_DATABASE_URL = "sqlite:///./test_stock.db"
-test_engine = create_engine(TEST_DATABASE_URL, connect_args={"check_same_thread": False})
+# テスト用データベース接続。リポジトリ内の test_stock.db を書き換えないよう、メモリ上の SQLite を使う
+TEST_DATABASE_URL = "sqlite://"
+test_engine = create_engine(
+    TEST_DATABASE_URL,
+    connect_args={"check_same_thread": False},
+    poolclass=StaticPool,
+)
 TestSessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=test_engine)
 
 
