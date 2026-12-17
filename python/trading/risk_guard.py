@@ -110,6 +110,12 @@ def release_halt(
         raise ValueError(f"停止 {halt_id} は解除済みです")
     if not (approval_id or "").strip() or not (approved_by or "").strip():
         raise ValueError("解除には本人の承認 ID と承認者が必要です")
+    if session.scalar(
+        select(TradingHalt.id).where(
+            TradingHalt.release_approval_id == approval_id.strip()
+        )
+    ):
+        raise ValueError(f"承認 ID {approval_id.strip()} は別の解除に使用済みです")
     now_utc = pnl.to_utc_naive(now or datetime.now(timezone.utc))
     if pnl.month_key(now_utc) <= halt.month:
         raise ValueError(f"{halt.month} の停止は同月中に解除できません (翌月以降)")

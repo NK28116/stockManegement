@@ -299,3 +299,34 @@ def test_api_halt_status_unknown_is_not_allowed(client, monkeypatch):
 def test_pnl_month_helpers_used_by_guard():
     # 停止判定が使う月の範囲が日本時間であること (12 月 = UTC 11/30 15:00〜12/31 15:00)
     assert pnl.month_range_utc("2026-12") == (datetime(2026, 11, 30, 15), datetime(2026, 12, 31, 15))
+
+
+def test_exactly_zero_does_not_halt_but_one_yen_below_does(store, db):
+    _sell(db, "9434", 250, datetime(2026, 12, 3), sell_type="profit")  # +500
+    _sell(db, "7203", 950, datetime(2026, 12, 4))  # -500 → 累積 0 円
+    assert _halts(db) == []
+    bss.sell_stock(
+        "7203", "loss", sale_price=999.99, quantity=1,
+        executed_at=datetime(2026, 12, 5), session_factory=db,
+    )  # -0.01 → 累積 -0.01 円
+    (halt,) = _halts(db)
+    assert halt.cumulative_pnl == Decimal("-0.01")
+
+
+def test_profit_then_loss_then_recovery_keeps_halt(store, db):
+    _sell(db, "9434", 250, datetime(2026, 12, 3), sell_type="profit")  # +500
+    _sell(db, "7203", 940, datetime(2026, 12, 4))  # -600 → 累積 -100
+    _sell(db, "9434", 260, datetime(2026, 12, 5), sell_type="profit")  # +600 → 累積 +500
+    (halt,) = _halts(db)
+    assert halt.cumulative_pnl == Decimal("-100.00")
+    assert not _allowed(db)
+
+
+def test_approval_id_cannot_be_reused(store, db):
+    _sell(db, "7203", 990, datetime(2026, 11, 3))
+    _sell(db, "7203", 990, datetime(2026, 12, 3))
+    with db() as session:
+        nov, dec = session.scalars(select(TradingHalt).order_by(TradingHalt.month)).all()
+        risk_guard.release_halt(session, nov.id, "APR-1", "owner", now=datetime(2027, 1, 5))
+        with pytest.raises(ValueError, match="使用済み"):
+            risk_guard.release_halt(session, dec.id, "APR-1", "owner", now=datetime(2027, 1, 5))
