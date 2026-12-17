@@ -1,15 +1,11 @@
-# This workflow build and push a Docker container to Google Container Registry
-# and deploy it on Cloud Run when a commit is pushed to the "main" branch.
+# 手動実行で、テスト (test.yml) が通ったあと Docker イメージを作り Cloud Run にデプロイする。
+# デプロイは main のときだけ。
 
 name: "Build and Deploy to Cloud Run"
 
 on:
-  push:
-    branches:
-      - "main"
-  pull_request:
-    branches: ["main"]
-  # Cloud Run へのデプロイは手動実行のときだけ (下の deploy ジョブ)
+  # Cloud Run へのデプロイは手動実行のときだけ (下の deploy ジョブ)。
+  # PR と push のテストは test.yml が担当する
   workflow_dispatch:
 
 env:
@@ -18,39 +14,7 @@ env:
 
 jobs:
   test:
-    runs-on: ubuntu-latest
-    strategy:
-      # 1 つのバージョンが落ちても、他のバージョンの結果を最後まで出す
-      fail-fast: false
-      matrix:
-        # 固定した依存 (numpy 2.3 など) は Python 3.11 以上が必要。本番の Docker イメージは 3.12
-        python-version: ["3.11", "3.12"]
-
-    steps:
-      - uses: actions/checkout@v4
-
-      - name: Set up Python ${{ matrix.python-version }}
-        uses: actions/setup-python@v5
-        with:
-          python-version: ${{ matrix.python-version }}
-          cache: "pip"
-
-      - name: Install dependencies
-        run: |
-          make install
-
-      - name: Install Chromium for browser regression tests
-        run: |
-          python -m playwright install --with-deps chromium
-
-      - name: Run lint and format checks
-        run: |
-          make lint
-          make check-format
-
-      - name: Run tests with pytest
-        run: |
-          make test
+    uses: ./.github/workflows/test.yml
 
   deploy:
     needs: test

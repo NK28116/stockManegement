@@ -1,6 +1,6 @@
 name: Deploy to GCE
 
-# main への push で、GCE 上のリポジトリを更新する (git pull → pip install)。
+# main への push で、テスト (test.yml) が通ったあと GCE 上のリポジトリを更新する (git pull → pip install)。
 # GCE の SSH (22 番) はインターネットに開いていないため、Workload Identity でログインし、
 # IAP トンネル経由の SSH で scripts/deploy_gce.sh を実行する。設定手順: Docs/DEPLOY_GCE.md
 
@@ -20,7 +20,12 @@ concurrency:
     cancel-in-progress: false
 
 jobs:
+    # テストが通ったときだけデプロイする (Issue #53)
+    test:
+        uses: ./.github/workflows/test.yml
+
     deploy-gce:
+        needs: test
         runs-on: ubuntu-latest
         timeout-minutes: 15
         steps:
