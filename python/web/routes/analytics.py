@@ -10,7 +10,7 @@ from typing import Optional
 from fastapi import APIRouter, HTTPException, Query
 from fastapi.encoders import jsonable_encoder
 
-from python.trading import pnl
+from python.trading import pnl, risk_guard
 from python.utils.logger import get_logger
 from python.web.schemas import AnalyticsSummaryResponse
 from python.web.services.analytics import analytics_service
@@ -82,3 +82,18 @@ async def get_monthly_realized(
         raise HTTPException(
             status_code=500, detail="月次実現損益を集計できませんでした"
         )
+
+
+@router.get("/trading-halt")
+async def get_trading_halt() -> dict:
+    """月中損失による新規取引の停止状態。確認できないときは停止中として返す。"""
+    try:
+        with _session_factory() as session:
+            return jsonable_encoder(risk_guard.halt_status(session))
+    except Exception as e:
+        logger.error(f"停止状態の取得エラー: {e}", exc_info=True)
+        return {
+            "new_trades_allowed": False,
+            "halts": [],
+            "error": "停止状態を確認できません",
+        }

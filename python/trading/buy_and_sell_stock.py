@@ -331,7 +331,7 @@ def sell_stock(
         execution_id: 証券会社の約定番号 (任意)。同じ番号は二重に記録しない。
         session_factory: DB セッションのコンテキストマネージャ (テスト用)。
     """
-    from python.trading import pnl
+    from python.trading import pnl, risk_guard
 
     if sell_type not in pnl.SELL_TYPES:
         return {"error": "Invalid sell_type specified. Must be 'profit' or 'loss'."}
@@ -381,6 +381,9 @@ def sell_stock(
                 execution_id=execution_id,
             )
             realized = float(sale.realized_pnl)
+            # 売却と同じトランザクションで月中損失停止を判定し、停止状態を保存する
+            halt = risk_guard.evaluate_month(session, pnl.month_key(sale.executed_at))
+            halt_reason = halt.reason if halt else None
             remaining = held - quantity
             df.at[i, "quantity"] = remaining
             if remaining == 0:
@@ -426,7 +429,17 @@ def sell_stock(
         f"- Status: {status} - Realized P/L: {realized:+,.0f}"
     )
     print(message)
-    return {"message": message, "realized_pnl": realized, "remaining": remaining}
+    if halt_reason:
+        from python.utils.alert import send_alert
+
+        print(f"⛔ {halt_reason}")
+        send_alert(halt_reason, level="CRITICAL")
+    return {
+        "message": message,
+        "realized_pnl": realized,
+        "remaining": remaining,
+        "halted": halt_reason,
+    }
 
 
 def delete_stock(code: str) -> dict:
@@ -839,6 +852,13 @@ def main():
     df = load_codes(config.codes_path)
 
     if args.action == "buy":
+        from python.trading.risk_guard import TradingHalted, assert_new_trade_allowed
+
+        try:
+            assert_new_trade_allowed()
+        except TradingHalted as e:
+            print(f"⛔ {e}")
+            return
         df = buy(df, args.code, args.quantity, getattr(args, "price", None))
         if args.purpose and args.code in df["code"].values:
             df.loc[df["code"] == args.code, "purpose"] = args.purpose

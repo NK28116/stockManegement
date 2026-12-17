@@ -1823,6 +1823,11 @@
                         const label = f.sell_type === 'profit' ? '利益確定' : '損切り'
                         this.toastMessage = `${code} の売却を記録しました (${label} / 実現損益 ${this.formatNumber(data.realized_pnl)})`;
                         this.toastType = 'success';
+                        if (data.halted) {
+                            // 月中損失停止。以降の新規購入の登録は断られる
+                            this.toastMessage += ` / ${data.halted}`;
+                            this.toastType = 'error';
+                        }
                         setTimeout(() => { this.toastMessage = ''; }, 7000);
                     } catch (error) {
                         this.toastMessage = `売却エラー: ${error.message}`;

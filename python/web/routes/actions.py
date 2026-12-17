@@ -10,7 +10,7 @@ import pandas as pd
 from fastapi import APIRouter, BackgroundTasks, HTTPException
 from pydantic import BaseModel
 
-from python.trading import buy_and_sell_stock
+from python.trading import buy_and_sell_stock, risk_guard
 from python.trading.stock_status import StockStatus
 from python.web import constants
 from python.web.services import chart_jobs as chart_jobs_module
@@ -35,6 +35,18 @@ try:
     from python.visualization import generate_all_charts
 except ImportError:
     generate_all_charts = None
+
+
+# 停止状態を読む DB セッション (テストでは差し替える。None なら本番の DB)
+_halt_session_factory = None
+
+
+def _ensure_new_buy_allowed() -> None:
+    """月中損失で停止中 (または停止状態を確認できない) なら新規の購入を 409 で断る。"""
+    try:
+        risk_guard.assert_new_trade_allowed(_halt_session_factory)
+    except risk_guard.TradingHalted as e:
+        raise HTTPException(status_code=409, detail=str(e))
 
 
 class SellRequest(BaseModel):
@@ -105,6 +117,8 @@ async def buy_stock(code: str, buy_request: BuyRequest):
         )
     if buy_request.quantity < 0:
         raise HTTPException(status_code=400, detail="株数は 0 以上で指定してください")
+    if status == StockStatus.HOLDING:
+        _ensure_new_buy_allowed()
 
     try:
         # 既存のCSVファイルを読み込む
@@ -169,6 +183,7 @@ async def sell_stock(code: str, sell_request: SellRequest):
             "message": result.get("message", f"Stock {code} sold."),
             "realized_pnl": result.get("realized_pnl"),
             "remaining": result.get("remaining"),
+            "halted": result.get("halted"),
         }
     except HTTPException:
         raise
@@ -360,6 +375,11 @@ async def commit_changes(request: CommitRequest, background_tasks: BackgroundTas
     """
     if not request.registrations and not request.updates:
         raise HTTPException(status_code=400, detail="反映する変更がありません")
+    if any(
+        (item.status or StockStatus.HOLDING) == StockStatus.HOLDING
+        for item in request.registrations
+    ):
+        _ensure_new_buy_allowed()
 
     try:
         df = buy_and_sell_stock.load_codes(buy_and_sell_stock.config.codes_path)

@@ -18,6 +18,7 @@ from python.db.models import (
     Stock,
     StockNote,
     TradeSale,
+    TradingHalt,
     Watchlist,
 )
 from python.db.url import build_database_url, is_sqlite, sqlite_path

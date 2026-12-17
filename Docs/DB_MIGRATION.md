@@ -3,7 +3,7 @@
 ## 前提
 
 - スキーマの正は `python/db/models.py`
-- マイグレーションは `alembic/versions/` (head: `0004`)
+- マイグレーションは `alembic/versions/` (head: `0005`)
 - **SQLite モードは import 時に `Base.metadata.create_all()` が走る**ため、
   テーブルは出来ているが `alembic_version` が無い状態になりうる。
   この場合は `alembic stamp head` で履歴だけを揃える (下記フロー参照)
@@ -21,7 +21,7 @@ PYTHONPATH=. python -m python.db.schema_check --json   # 機械可読
 
 - DB の `alembic_version` と `alembic/versions` の head が一致するか
 - `python/db/models.py` が定義する全テーブル (`signals` / `watchlist` /
-  `stock_notes` / `portfolio` / `stocks` / `daily_prices` / `signal_history` / `trade_sales`) が存在するか
+  `stock_notes` / `portfolio` / `stocks` / `daily_prices` / `signal_history` / `trade_sales` / `trading_halts`) が存在するか
 
 整合していれば終了コード 0、差分があれば 1 を返す。
 
@@ -58,6 +58,8 @@ PYTHONPATH=. python -m alembic stamp --purge head  # 未知のリビジョンが
    既存テーブルには触れない。**PostgreSQL ではアプリが自動でテーブルを作らないため、
    このリビジョンを含む版をデプロイする前に `alembic upgrade head` が必要**。
    未適用のまま Sell を押すと、一覧は変更せずにエラーを返す (売却が月次損益から漏れないように)。
+4. 月中損失による新規取引の停止状態を保存する `trading_halts` をリビジョン `0005` で追加した。
+   未適用のままだと停止状態を確認できないため、**新規の購入の登録が 409 で断られる** (不明なら拒否)。
 
 ## 4. マイグレーションを追加するとき
 
