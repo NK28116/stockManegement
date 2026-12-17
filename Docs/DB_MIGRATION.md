@@ -3,7 +3,7 @@
 ## 前提
 
 - スキーマの正は `python/db/models.py`
-- マイグレーションは `alembic/versions/` (head: `0003`)
+- マイグレーションは `alembic/versions/` (head: `0004`)
 - **SQLite モードは import 時に `Base.metadata.create_all()` が走る**ため、
   テーブルは出来ているが `alembic_version` が無い状態になりうる。
   この場合は `alembic stamp head` で履歴だけを揃える (下記フロー参照)
@@ -21,7 +21,7 @@ PYTHONPATH=. python -m python.db.schema_check --json   # 機械可読
 
 - DB の `alembic_version` と `alembic/versions` の head が一致するか
 - `python/db/models.py` が定義する全テーブル (`signals` / `watchlist` /
-  `stock_notes` / `portfolio` / `stocks` / `daily_prices` / `signal_history`) が存在するか
+  `stock_notes` / `portfolio` / `stocks` / `daily_prices` / `signal_history` / `trade_sales`) が存在するか
 
 整合していれば終了コード 0、差分があれば 1 を返す。
 
@@ -54,6 +54,10 @@ PYTHONPATH=. python -m alembic stamp --purge head  # 未知のリビジョンが
    マイグレーション履歴に存在せず、新規 DB へ `alembic upgrade head` しても
    作られなかった。リビジョン `0003` で履歴へ取り込んだ。
    `0003` は **存在しないテーブルだけ**を作るため、既存 DB では何もしない。
+3. 売却単価・株数・約定日時・手数料を残す `trade_sales` をリビジョン `0004` で追加した (Issue #51)。
+   既存テーブルには触れない。**PostgreSQL ではアプリが自動でテーブルを作らないため、
+   このリビジョンを含む版をデプロイする前に `alembic upgrade head` が必要**。
+   未適用のまま Sell を押すと、一覧は変更せずにエラーを返す (売却が月次損益から漏れないように)。
 
 ## 4. マイグレーションを追加するとき
 

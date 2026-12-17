@@ -292,7 +292,7 @@
                                     編集
                                 </button>
 
-                                <button @click="sellStock(item.code)"
+                                <button @click="startSell(item)"
                                     class="ml-2 text-xs text-red-600 hover:text-red-800 underline focus:outline-none">
                                     Sell
                                 </button>
@@ -359,6 +359,50 @@
                                     <p class="mt-1 text-gray-400">保存した変更は「Update Stock All Data」でまとめて反映されます</p>
                                 </div>
 
+                                <!-- 売却の記録 (売却単価・株数・約定日時・手数料から実現損益を計算する / Issue #51) -->
+                                <div v-if="sellingCode === item.code"
+                                    class="edit-panel mt-2 p-3 bg-gray-50 rounded text-xs border border-gray-100">
+                                    <div class="flex flex-col gap-2">
+                                        <label class="flex flex-col">
+                                            <span class="text-gray-400">売却理由</span>
+                                            <select v-model="sellForm.sell_type" class="form-control bg-blue-100 border-gray-300">
+                                                <option value="profit">利益確定</option>
+                                                <option value="loss">損切り</option>
+                                            </select>
+                                        </label>
+                                        <label class="flex flex-col">
+                                            <span class="text-gray-400">売却単価 (約定価格)</span>
+                                            <input v-model.number="sellForm.sale_price" type="text"
+                                                class="form-control bg-blue-100 border-gray-300 text-right">
+                                        </label>
+                                        <label class="flex flex-col">
+                                            <span class="text-gray-400">株数 (保有 {{ item.quantity }})</span>
+                                            <input v-model.number="sellForm.quantity" type="text"
+                                                class="form-control bg-blue-100 border-gray-300 text-right">
+                                        </label>
+                                        <label class="flex flex-col">
+                                            <span class="text-gray-400">約定日時</span>
+                                            <input v-model="sellForm.executed_at" type="datetime-local"
+                                                class="form-control bg-blue-100 border-gray-300">
+                                        </label>
+                                        <label class="flex flex-col">
+                                            <span class="text-gray-400">手数料 (円)</span>
+                                            <input v-model.number="sellForm.fees" type="text"
+                                                class="form-control bg-blue-100 border-gray-300 text-right">
+                                        </label>
+                                    </div>
+                                    <div class="mt-2">
+                                        <button @click="submitSell(item)" :disabled="selling"
+                                            class="text-xs text-red-600 hover:text-red-800 underline focus:outline-none disabled:opacity-50 disabled:cursor-not-allowed">
+                                            売却を記録
+                                        </button>
+                                        <button @click="sellingCode = null"
+                                            class="ml-2 text-xs text-gray-500 hover:text-gray-700 underline focus:outline-none">
+                                            キャンセル
+                                        </button>
+                                    </div>
+                                </div>
+
                                 <div v-if="expandedCharts[item.code]"
                                     class="mt-2 p-3 bg-gray-50 rounded text-xs border border-gray-100">
                                     <div class="grid grid-cols-2 gap-x-4 gap-y-2">
@@ -379,6 +423,24 @@
                                             <span class="font-mono">{{ formatPrice(item.purchase_price * item.quantity)
                                                 }}</span>
                                         </div>
+                                        <template v-if="item.sale_price != null">
+                                            <div class="flex flex-col">
+                                                <span class="text-gray-400">Sale Price</span>
+                                                <span class="font-mono">{{ formatPrice(item.sale_price) }}</span>
+                                            </div>
+                                            <div class="flex flex-col">
+                                                <span class="text-gray-400">Sale Amount</span>
+                                                <span class="font-mono">{{ formatPrice(item.sale_price * item.sale_quantity) }}</span>
+                                            </div>
+                                            <div class="flex flex-col">
+                                                <span class="text-gray-400">Sale Date</span>
+                                                <span class="font-mono">{{ item.sale_date || '-' }}</span>
+                                            </div>
+                                            <div class="flex flex-col">
+                                                <span class="text-gray-400">Realized P/L</span>
+                                                <span class="font-mono" :class="getProfitClass(item.realized_pnl)">{{ formatNumber(item.realized_pnl) }}</span>
+                                            </div>
+                                        </template>
                                         <div class="flex flex-col col-span-2 mt-1 pt-1 border-t border-gray-200">
                                             <span class="text-gray-400">Last Updated</span>
                                             <span class="font-mono text-gray-600">{{ item.last_updated || '-' }}</span>
@@ -1109,6 +1171,10 @@
                     // 保有銘柄の更新 (編集中の銘柄コードと入力値)
                     editingCode: null,
                     editForm: {},
+                    // 売却の入力 (入力中の銘柄コードと入力値)
+                    sellingCode: null,
+                    sellForm: {},
+                    selling: false,
                     // 保存済み・反映待ちの変更 { 銘柄コード: { 変更した項目だけ } }
                     pendingUpdates: {},
                     applyingUpdates: false,
@@ -1700,32 +1766,58 @@
                     }
                 },
 
-                async sellStock(code) {
-                    const reason = prompt(`Selling ${code}. Reason:\n1: Profit\n2: Loss`, '1');
-                    if (reason !== '1' && reason !== '2') {
-                        return; // Cancelled
+                startSell(item) {
+                    // 約定日時の初期値は今 (日本時間で入力する。サーバーはタイムゾーンなしを日本時間とみなす)
+                    const now = new Date()
+                    const pad = n => String(n).padStart(2, '0')
+                    const local = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}T${pad(now.getHours())}:${pad(now.getMinutes())}`
+                    this.sellingCode = item.code
+                    this.sellForm = {
+                        sell_type: 'profit',
+                        sale_price: item.current_price || '',
+                        quantity: Number(item.quantity) || '',
+                        executed_at: local,
+                        fees: 0,
                     }
+                },
 
-                    const sell_type = reason === '1' ? 'profit' : 'loss';
-
+                async submitSell(item) {
+                    const code = item.code
+                    const f = this.sellForm
+                    if (!(Number(f.sale_price) > 0)) {
+                        this.showToast('売却単価を入力してください', 'error')
+                        return
+                    }
+                    this.selling = true
                     try {
                         const response = await fetch(`/api/actions/sell/${code}`, {
                             method: 'POST',
                             headers: { 'Content-Type': 'application/json' },
-                            body: JSON.stringify({ sell_type: sell_type })
+                            body: JSON.stringify({
+                                sell_type: f.sell_type,
+                                sale_price: Number(f.sale_price),
+                                quantity: f.quantity === '' ? null : Number(f.quantity),
+                                executed_at: f.executed_at || null,
+                                fees: Number(f.fees) || 0,
+                            })
                         });
                         if (!response.ok) {
                             const errorData = await response.json();
                             throw new Error(errorData.detail || 'Failed to sell stock');
                         }
+                        const data = await response.json();
+                        this.sellingCode = null
                         await this.fetchCharts({ quiet: true });
-                        this.toastMessage = `${code} を売却しました (${sell_type === 'profit' ? '利益確定' : '損切り'})`;
+                        const label = f.sell_type === 'profit' ? '利益確定' : '損切り'
+                        this.toastMessage = `${code} の売却を記録しました (${label} / 実現損益 ${this.formatNumber(data.realized_pnl)})`;
                         this.toastType = 'success';
                         setTimeout(() => { this.toastMessage = ''; }, 7000);
                     } catch (error) {
                         this.toastMessage = `売却エラー: ${error.message}`;
                         this.toastType = 'error';
                         setTimeout(() => { this.toastMessage = ''; }, 7000);
+                    } finally {
+                        this.selling = false
                     }
                 },
 
