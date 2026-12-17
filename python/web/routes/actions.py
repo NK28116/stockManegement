@@ -39,6 +39,16 @@ except ImportError:
 
 class SellRequest(BaseModel):
     sell_type: str  # 'profit' or 'loss'
+    # 1 株あたりの約定単価。実現損益の計算に使うため必須 (Issue #51)
+    sale_price: Optional[float] = None
+    # 売却株数。省略すると保有株数をすべて売却する
+    quantity: Optional[int] = None
+    # 約定日時。タイムゾーンなしは日本時間とみなす。省略すると現在時刻
+    executed_at: Optional[datetime] = None
+    # 手数料などの直接費 (円)
+    fees: float = 0
+    # 証券会社の約定番号 (任意)。同じ番号の売却は二重に記録しない
+    execution_id: Optional[str] = None
 
 
 class BuyRequest(BaseModel):
@@ -143,13 +153,22 @@ async def buy_stock(code: str, buy_request: BuyRequest):
 @router.post("/sell/{code}")
 async def sell_stock(code: str, sell_request: SellRequest):
     try:
-        # Pass the sell_type to the underlying sell function
-        result = buy_and_sell_stock.sell_stock(code, sell_type=sell_request.sell_type)
+        result = buy_and_sell_stock.sell_stock(
+            code,
+            sell_type=sell_request.sell_type,
+            sale_price=sell_request.sale_price,
+            quantity=sell_request.quantity,
+            executed_at=sell_request.executed_at,
+            fees=sell_request.fees,
+            execution_id=sell_request.execution_id,
+        )
         if "error" in result:
             raise HTTPException(status_code=400, detail=result["error"])
         return {
             "status": "success",
             "message": result.get("message", f"Stock {code} sold."),
+            "realized_pnl": result.get("realized_pnl"),
+            "remaining": result.get("remaining"),
         }
     except HTTPException:
         raise

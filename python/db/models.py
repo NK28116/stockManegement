@@ -144,3 +144,28 @@ class StockNote(Base):
     updated_at = Column(
         DateTime, default=datetime.now, onupdate=datetime.now, nullable=False
     )
+
+
+class TradeSale(Base):
+    """
+    売却の記録 (実現損益の元データ)
+
+    ポートフォリオ CSV は売却すると株数が 0 になり、売却単価が残らなかった (Issue #51)。
+    月次の実現損益を後から集計できるよう、売却 1 回ごとに 1 行を残す。
+    executed_at は UTC (タイムゾーンなし) で保存し、月の区切りは日本時間で判定する。
+    """
+
+    __tablename__ = "trade_sales"
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    code = Column(String, nullable=False, index=True)
+    quantity = Column(Integer, nullable=False)
+    sale_price = Column(Numeric(12, 2), nullable=False)  # 約定単価
+    cost_basis = Column(Numeric(12, 2), nullable=False)  # 売却時点の平均取得単価
+    fees = Column(Numeric(12, 2), nullable=False, default=0)  # 手数料などの直接費
+    realized_pnl = Column(Numeric(15, 2), nullable=False)
+    sell_type = Column(String, nullable=False)  # 'profit' / 'loss'
+    executed_at = Column(DateTime, nullable=False, index=True)
+    # 証券会社の約定番号 (任意)。同じ約定を二重に計上しないよう、入力されたものは一意にする
+    execution_id = Column(String, unique=True)
+    created_at = Column(DateTime, default=datetime.utcnow, nullable=False)

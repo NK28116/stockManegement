@@ -218,6 +218,11 @@ def buy(df: pd.DataFrame, code: str, qty: int, price: float | None) -> pd.DataFr
         df.at[i, "purchase_date"] = today
         if "status" in df.columns:
             df.at[i, "status"] = StockStatus.HOLDING
+        # 前回売り切ったときの売却単価・実現損益を新しい購入の行に残さない
+        _clear_sale_columns(df, i)
+        for col in ("profit_loss", "profit_loss_percent"):
+            if col in df.columns:
+                _set_cell(df, i, col, "")
     else:
         i = idx[0]
         old_q = int(df.at[i, "quantity"])
@@ -286,11 +291,53 @@ def add_transaction(
             conn.close()
 
 
-def sell_stock(code: str, sell_type: str) -> dict:
+# 売却したときに一覧の行へ残す列 (売り切った行の表示用。集計は trade_sales テーブルが正)
+SALE_COLUMNS = ("sale_price", "sale_quantity", "sale_date", "sale_fees", "realized_pnl")
+
+
+def _set_cell(df: pd.DataFrame, i, col: str, value) -> None:
+    # CSV から読んだ空の列は float 型になり、文字列を入れると型の警告が出るため object にそろえる
+    if col not in df.columns:
+        df[col] = ""
+    df[col] = df[col].astype(object)
+    df.at[i, col] = value
+
+
+def _clear_sale_columns(df: pd.DataFrame, i) -> None:
+    for col in SALE_COLUMNS:
+        if col in df.columns:
+            _set_cell(df, i, col, "")
+
+
+def sell_stock(
+    code: str,
+    sell_type: str,
+    sale_price: float | None = None,
+    quantity: int | None = None,
+    executed_at: datetime | None = None,
+    fees: float = 0,
+    execution_id: str | None = None,
+    session_factory=None,
+) -> dict:
+    """売却を記録し、一覧の行を更新する (画面の Sell から呼ばれる)。
+
+    売却単価・株数・約定日時・手数料を trade_sales テーブルへ残し、実現損益を計算する。
+    DB へ残せなかった売却は月次の実現損益から漏れるため、そのときは一覧も変更せずエラーを返す。
+
+    Args:
+        quantity: 売却株数。省略すると保有株数をすべて売却する。
+        executed_at: 約定日時。タイムゾーンなしは日本時間とみなす。省略すると現在時刻。
+        fees: 手数料などの直接費 (円)。
+        execution_id: 証券会社の約定番号 (任意)。同じ番号は二重に記録しない。
+        session_factory: DB セッションのコンテキストマネージャ (テスト用)。
     """
-    Sell a stock and update its status.
-    This is intended to be called from the API.
-    """
+    from python.trading import pnl
+
+    if sell_type not in pnl.SELL_TYPES:
+        return {"error": "Invalid sell_type specified. Must be 'profit' or 'loss'."}
+    if sale_price is None:
+        return {"error": "売却単価を入力してください。"}
+
     path = config.codes_path
     try:
         df = load_codes(path)
@@ -302,33 +349,84 @@ def sell_stock(code: str, sell_type: str) -> dict:
         return {"error": f"Stock code {code} not found."}
 
     i = idx[0]
-    quantity_to_sell = int(df.at[i, "quantity"])
-
-    if quantity_to_sell <= 0:
+    held = int(df.at[i, "quantity"])
+    if held <= 0:
         return {"error": f"No quantity to sell for {code}."}
+    if quantity is None:
+        quantity = held
+    if not 0 < quantity <= held:
+        return {"error": f"売却株数は 1〜{held} の範囲で指定してください。"}
 
-    # Set status based on sell_type
-    if sell_type == "profit":
-        status = StockStatus.SOLD_PROFIT
-    elif sell_type == "loss":
-        status = StockStatus.SOLD_LOSS
-    else:
-        return {"error": "Invalid sell_type specified. Must be 'profit' or 'loss'."}
+    cost_basis = float(df.at[i, "purchase_price"])
+    executed_at = executed_at or datetime.now().astimezone()
+    original = df.copy()
 
-    df.at[i, "quantity"] = 0
-    df.at[i, "status"] = status
+    if session_factory is None:
+        from python.db.database import get_db_session as session_factory
 
-    # Optional: You might want to remove the row from the active portfolio view
-    # For now, we keep it with 0 quantity and a sold status.
+    from sqlalchemy.exc import SQLAlchemyError
 
-    save_codes(df, path)
+    csv_saved = False
+    try:
+        with session_factory() as session:
+            sale = pnl.record_sale(
+                session,
+                code=df.at[i, "code"],
+                quantity=quantity,
+                sale_price=sale_price,
+                cost_basis=cost_basis,
+                sell_type=sell_type,
+                executed_at=executed_at,
+                fees=fees,
+                execution_id=execution_id,
+            )
+            realized = float(sale.realized_pnl)
+            remaining = held - quantity
+            df.at[i, "quantity"] = remaining
+            if remaining == 0:
+                status = (
+                    StockStatus.SOLD_PROFIT
+                    if sell_type == "profit"
+                    else StockStatus.SOLD_LOSS
+                )
+                cost = cost_basis * quantity
+                _set_cell(df, i, "status", status)
+                _set_cell(df, i, "sale_price", float(sale.sale_price))
+                _set_cell(df, i, "sale_quantity", quantity)
+                _set_cell(df, i, "sale_date", pnl.format_jst(sale.executed_at))
+                _set_cell(df, i, "sale_fees", float(sale.fees))
+                _set_cell(df, i, "realized_pnl", realized)
+                _set_cell(df, i, "profit_loss", realized)
+                _set_cell(
+                    df,
+                    i,
+                    "profit_loss_percent",
+                    f"{realized / cost * 100:+.2f}%" if cost > 0 else "0.00%",
+                )
+            else:
+                status = StockStatus.HOLDING
+                _set_cell(df, i, "status", status)
+            save_codes(df, path)
+            csv_saved = True
+            session.commit()
+    except ValueError as e:
+        return {"error": str(e)}
+    except SQLAlchemyError as e:
+        if csv_saved:
+            # DB に残せなかったので、一覧も売却前に戻す
+            save_codes(original, path)
+        print(f"❌ 売却の記録を DB に保存できませんでした: {e}")
+        return {
+            "error": "売却の記録を保存できませんでした (DB)。"
+            "trade_sales テーブルが無い場合は alembic upgrade head を実行してください。"
+        }
 
-    message = f"Sold: {code} ({quantity_to_sell} shares) - Status: {status}"
+    message = (
+        f"Sold: {code} ({quantity} shares @ {float(sale_price):,.2f}) "
+        f"- Status: {status} - Realized P/L: {realized:+,.0f}"
+    )
     print(message)
-    # from python.utils.alert import send_alert
-    # send_alert(message, level="INFO")
-
-    return {"message": message}
+    return {"message": message, "realized_pnl": realized, "remaining": remaining}
 
 
 def delete_stock(code: str) -> dict:
@@ -438,6 +536,13 @@ def refresh_prices(df: pd.DataFrame, target_code: str | None = None) -> pd.DataF
             row["current_price"] = round(cur, 2)
 
         pp = float(row.get("purchase_price", 0.0) or 0.0)
+        if normalized_status in (StockStatus.SOLD_PROFIT, StockStatus.SOLD_LOSS):
+            # 売り切った行は株数が 0 のため現在値から損益を出すと 0 になる。
+            # 売却時に記録した実現損益を表示し続ける (Issue #51)
+            if "last_updated" in updated.columns:
+                row["last_updated"] = now_str
+            rows_to_keep.append(row)
+            continue
         if "profit_loss" in updated.columns:
             row["profit_loss"] = round((cur - pp) * qty, 2)
         if "profit_loss_percent" in updated.columns:

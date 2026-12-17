@@ -253,7 +253,23 @@ def test_delete_accepts_code_without_suffix(store):
 
 
 def test_sell_accepts_code_without_suffix(store):
-    result = bss.sell_stock("7203", "profit")
+    from contextlib import contextmanager
+
+    from sqlalchemy import create_engine
+    from sqlalchemy.orm import Session
+    from sqlalchemy.pool import StaticPool
+
+    from python.db.models import TradeSale
+
+    engine = create_engine("sqlite://", poolclass=StaticPool)
+    TradeSale.__table__.create(engine)
+
+    @contextmanager
+    def session_factory():
+        with Session(engine) as session:
+            yield session
+
+    result = bss.sell_stock("7203", "profit", sale_price=1100, session_factory=session_factory)
     assert "error" not in result
     assert store["df"].iloc[0]["status"] == StockStatus.SOLD_PROFIT
 

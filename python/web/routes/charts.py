@@ -247,6 +247,12 @@ async def list_charts() -> List[Dict[str, Any]]:
                             "purchase_date": row.get("purchase_date", ""),
                             "last_updated": row.get("last_updated", ""),
                             "purpose": row.get("purpose", ""),
+                            # 売り切った行の売却記録 (Issue #51)。売却前の行は None
+                            "sale_price": _to_float(row.get("sale_price"), None),
+                            "sale_quantity": _to_float(row.get("sale_quantity"), None),
+                            "sale_date": row.get("sale_date") or None,
+                            "sale_fees": _to_float(row.get("sale_fees"), None),
+                            "realized_pnl": _to_float(row.get("realized_pnl"), None),
                         }
                     except ValueError:
                         print(f"Warning: Could not parse numbers for {raw_code}")
